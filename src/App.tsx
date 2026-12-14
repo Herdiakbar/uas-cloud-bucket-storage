@@ -58,8 +58,8 @@ export default function App() {
   const [folders, setFolders] = useState<StorageFolder[]>([]);
   const [files, setFiles] = useState<StorageFile[]>([]);
 
-  const [activeBucketId, setActiveBucketId] = useState<string | null>(null);
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [activeBucketName, setActiveBucketName] = useState<string | null>(null);
+  const [currentFolderPath, setCurrentFolderPath] = useState<string>('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState<SearchScope>('current');
@@ -102,11 +102,11 @@ export default function App() {
       setFiles(data.files);
       setConnectionError(null);
 
-      setActiveBucketId((prevId) => {
-        if (prevId && data.buckets.some((b) => b.id === prevId)) {
-          return prevId;
+      setActiveBucketName((prevName) => {
+        if (prevName && data.buckets.some((b) => b.name === prevName)) {
+          return prevName;
         }
-        return data.buckets[0]?.id ?? null;
+        return data.buckets[0]?.name ?? null;
       });
     } catch (err) {
       const parsed = err as SupabaseConnectionError;
@@ -125,54 +125,34 @@ export default function App() {
     void loadStorageData();
   }, [loadStorageData]);
 
-  // Derived maps & counts
+  // Derived maps & counts keyed by bucket.name
   const bucketMap = useMemo(
-    () => new Map(buckets.map((b) => [b.id, b])),
+    () => new Map(buckets.map((b) => [b.name, b])),
     [buckets]
   );
 
-  const folderMap = useMemo(
-    () => new Map(folders.map((f) => [f.id, f])),
-    [folders]
-  );
-
   const activeBucket = useMemo(
-    () => (activeBucketId ? bucketMap.get(activeBucketId) ?? null : null),
-    [activeBucketId, bucketMap]
+    () => (activeBucketName ? bucketMap.get(activeBucketName) ?? null : null),
+    [activeBucketName, bucketMap]
   );
 
   const fileCountByBucket = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const file of files) {
-      counts[file.bucket_id] = (counts[file.bucket_id] ?? 0) + 1;
+      counts[file.bucket_name] = (counts[file.bucket_name] ?? 0) + 1;
     }
     return counts;
   }, [files]);
 
   const totalSizeBytes = useMemo(
-    () => files.reduce((sum, f) => sum + (Number.isFinite(f.size) ? f.size : 0), 0),
+    () => files.reduce((sum, f) => sum + (Number.isFinite(f.size_bytes) ? f.size_bytes : 0), 0),
     [files]
   );
 
-  // Build breadcrumb chain for currentFolderId
-  const breadcrumbFolders = useMemo(() => {
-    const chain: StorageFolder[] = [];
-    let cursorId = currentFolderId;
-    const visited = new Set<string>();
-    while (cursorId) {
-      if (visited.has(cursorId)) break;
-      visited.add(cursorId);
-      const folder = folderMap.get(cursorId);
-      if (!folder) break;
-      chain.unshift(folder);
-      cursorId = folder.parent_id;
-    }
-    return chain;
-  }, [currentFolderId, folderMap]);
-
-  const currentFolderPath = useMemo(
-    () => breadcrumbFolders.map((f) => f.name).join('/'),
-    [breadcrumbFolders]
+  // Breadcrumb path segments derived from currentFolderPath
+  const breadcrumbSegments = useMemo(
+    () => currentFolderPath.split('/').filter(Boolean),
+    [currentFolderPath]
   );
 
   const dropzonePathDisplay = useMemo(() => {
@@ -190,7 +170,7 @@ export default function App() {
     if (searching) {
       const matchedFolders = folders
         .filter((folder) => {
-          if (searchScope === 'current' && folder.bucket_id !== activeBucketId) {
+          if (searchScope === 'current' && folder.bucket_name !== activeBucketName) {
             return false;
           }
           return folder.name.toLowerCase().includes(q);
@@ -199,14 +179,14 @@ export default function App() {
 
       const matchedFiles = files
         .filter((file) => {
-          if (searchScope === 'current' && file.bucket_id !== activeBucketId) {
+          if (searchScope === 'current' && file.bucket_name !== activeBucketName) {
             return false;
           }
           return file.name.toLowerCase().includes(q);
         })
         .sort(
           (a, b) =>
-            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+            new Date(b.uploaded_at).getTime() - new Date(a.uploaded_at).getTime()
         );
 
       return {
@@ -216,23 +196,27 @@ export default function App() {
       };
     }
 
-    if (!activeBucketId) {
+    if (!activeBucketName) {
       return { visibleFolders: [], visibleFiles: [], isSearching: false };
     }
 
     const currentFolders = folders
       .filter(
-        (f) => f.bucket_id === activeBucketId && f.parent_id === currentFolderId
+        (f) =>
+          f.bucket_name === activeBucketName &&
+          f.parent_path === currentFolderPath
       )
       .sort((a, b) => a.name.localeCompare(b.name));
 
     const currentFiles = files
       .filter(
-        (f) => f.bucket_id === activeBucketId && f.folder_id === currentFolderId
+        (f) =>
+          f.bucket_name === activeBucketName &&
+          f.folder_path === currentFolderPath
       )
       .sort(
         (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          new Date(b.uploaded_at).getTime() - new Date(a.uploaded_at).getTime()
       );
 
     return {
@@ -240,29 +224,31 @@ export default function App() {
       visibleFiles: currentFiles,
       isSearching: false,
     };
-  }, [activeBucketId, currentFolderId, files, folders, searchQuery, searchScope]);
+  }, [activeBucketName, currentFolderPath, files, folders, searchQuery, searchScope]);
 
   const siblingFolderNames = useMemo(() => {
-    if (!activeBucketId) return [];
+    if (!activeBucketName) return [];
     return folders
       .filter(
-        (f) => f.bucket_id === activeBucketId && f.parent_id === currentFolderId
+        (f) =>
+          f.bucket_name === activeBucketName &&
+          f.parent_path === currentFolderPath
       )
       .map((f) => f.name);
-  }, [activeBucketId, currentFolderId, folders]);
+  }, [activeBucketName, currentFolderPath, folders]);
 
   // Handlers
-  const handleSelectBucket = (bucketId: string) => {
-    setActiveBucketId(bucketId);
-    setCurrentFolderId(null);
+  const handleSelectBucket = (bucketName: string) => {
+    setActiveBucketName(bucketName);
+    setCurrentFolderPath('');
     setSearchQuery('');
   };
 
   const handleOpenFolder = (folder: StorageFolder) => {
-    if (folder.bucket_id !== activeBucketId) {
-      setActiveBucketId(folder.bucket_id);
+    if (folder.bucket_name !== activeBucketName) {
+      setActiveBucketName(folder.bucket_name);
     }
-    setCurrentFolderId(folder.id);
+    setCurrentFolderPath(folder.full_path);
     setSearchQuery('');
   };
 
@@ -271,8 +257,8 @@ export default function App() {
     try {
       const created = await createBucket(name, description);
       setBuckets((prev) => [...prev, created]);
-      setActiveBucketId(created.id);
-      setCurrentFolderId(null);
+      setActiveBucketName(created.name);
+      setCurrentFolderPath('');
       setIsCreateBucketOpen(false);
       addToast('success', `Bucket "${created.name}" berhasil dibuat.`);
     } finally {
@@ -284,8 +270,8 @@ export default function App() {
     try {
       const created = await createBucket(name, description);
       setBuckets((prev) => [...prev, created]);
-      setActiveBucketId(created.id);
-      setCurrentFolderId(null);
+      setActiveBucketName(created.name);
+      setCurrentFolderPath('');
       addToast('success', `Bucket "${created.name}" berhasil dibuat.`);
     } catch (err) {
       const msg = (err as { message?: string })?.message ?? 'Gagal membuat bucket.';
@@ -297,14 +283,10 @@ export default function App() {
     if (!activeBucket) return;
     setIsSubmittingFolder(true);
     try {
-      const nextPath = currentFolderPath
-        ? `${currentFolderPath}/${folderName}`
-        : folderName;
       const created = await createFolder({
-        bucketId: activeBucket.id,
+        bucketName: activeBucket.name,
         name: folderName,
-        parentId: currentFolderId,
-        path: nextPath,
+        parentPath: currentFolderPath,
       });
       setFolders((prev) => [...prev, created]);
       setIsCreateFolderOpen(false);
@@ -351,7 +333,6 @@ export default function App() {
         const uploaded = await uploadFileToBucket({
           file,
           bucket: activeBucket,
-          folderId: currentFolderId,
           folderPath: currentFolderPath,
         });
         setFiles((prev) => [uploaded, ...prev]);
@@ -394,46 +375,51 @@ export default function App() {
     try {
       if (deleteTarget.type === 'bucket') {
         const targetBucket = deleteTarget.bucket;
-        const bucketFiles = files.filter((f) => f.bucket_id === targetBucket.id);
+        const bucketFiles = files.filter((f) => f.bucket_name === targetBucket.name);
         await deleteBucket(targetBucket, bucketFiles);
 
-        const remainingBuckets = buckets.filter((b) => b.id !== targetBucket.id);
+        const remainingBuckets = buckets.filter((b) => b.name !== targetBucket.name);
         setBuckets(remainingBuckets);
-        setFolders((prev) => prev.filter((f) => f.bucket_id !== targetBucket.id));
-        setFiles((prev) => prev.filter((f) => f.bucket_id !== targetBucket.id));
+        setFolders((prev) => prev.filter((f) => f.bucket_name !== targetBucket.name));
+        setFiles((prev) => prev.filter((f) => f.bucket_name !== targetBucket.name));
 
-        if (activeBucketId === targetBucket.id) {
-          setActiveBucketId(remainingBuckets[0]?.id ?? null);
-          setCurrentFolderId(null);
+        if (activeBucketName === targetBucket.name) {
+          setActiveBucketName(remainingBuckets[0]?.name ?? null);
+          setCurrentFolderPath('');
         }
         addToast('success', `Bucket "${targetBucket.name}" beserta isinya berhasil dihapus.`);
       } else if (deleteTarget.type === 'folder') {
         const targetFolder = deleteTarget.folder;
         await deleteFolder(targetFolder, folders, files);
 
-        // Compute removed folder IDs locally to sync state cleanly
-        const removedFolderIds = new Set<string>([targetFolder.id]);
-        let added = true;
-        while (added) {
-          added = false;
-          for (const candidate of folders) {
-            if (
-              candidate.parent_id &&
-              removedFolderIds.has(candidate.parent_id) &&
-              !removedFolderIds.has(candidate.id)
-            ) {
-              removedFolderIds.add(candidate.id);
-              added = true;
-            }
-          }
-        }
-
-        setFolders((prev) => prev.filter((f) => !removedFolderIds.has(f.id)));
-        setFiles((prev) =>
-          prev.filter((f) => !f.folder_id || !removedFolderIds.has(f.folder_id))
+        const targetPrefix = targetFolder.full_path;
+        setFolders((prev) =>
+          prev.filter(
+            (f) =>
+              !(
+                f.bucket_name === targetFolder.bucket_name &&
+                (f.id === targetFolder.id ||
+                  f.parent_path === targetPrefix ||
+                  f.parent_path.startsWith(`${targetPrefix}/`))
+              )
+          )
         );
-        if (currentFolderId && removedFolderIds.has(currentFolderId)) {
-          setCurrentFolderId(targetFolder.parent_id);
+        setFiles((prev) =>
+          prev.filter(
+            (f) =>
+              !(
+                f.bucket_name === targetFolder.bucket_name &&
+                (f.folder_path === targetPrefix ||
+                  f.folder_path.startsWith(`${targetPrefix}/`))
+              )
+          )
+        );
+        if (
+          activeBucketName === targetFolder.bucket_name &&
+          (currentFolderPath === targetPrefix ||
+            currentFolderPath.startsWith(`${targetPrefix}/`))
+        ) {
+          setCurrentFolderPath(targetFolder.parent_path);
         }
         addToast('success', `Folder "${targetFolder.name}" berhasil dihapus.`);
       } else if (deleteTarget.type === 'file') {
@@ -493,7 +479,7 @@ export default function App() {
       {/* Left Sidebar (~260px) */}
       <Sidebar
         buckets={buckets}
-        activeBucketId={activeBucketId}
+        activeBucketName={activeBucketName}
         fileCountByBucket={fileCountByBucket}
         totalSizeBytes={totalSizeBytes}
         isConnected={!connectionError}
@@ -632,10 +618,10 @@ export default function App() {
                 onClick={() => {
                   if (!activeBucket) return;
                   const bucketFoldersCount = folders.filter(
-                    (f) => f.bucket_id === activeBucket.id
+                    (f) => f.bucket_name === activeBucket.name
                   ).length;
                   const bucketFilesCount = files.filter(
-                    (f) => f.bucket_id === activeBucket.id
+                    (f) => f.bucket_name === activeBucket.name
                   ).length;
                   setDeleteTarget({
                     type: 'bucket',
@@ -725,30 +711,31 @@ export default function App() {
               <nav className="flex items-center flex-wrap gap-1 text-xs" aria-label="Breadcrumb">
                 <button
                   type="button"
-                  onClick={() => setCurrentFolderId(null)}
+                  onClick={() => setCurrentFolderPath('')}
                   className={`px-1.5 py-1 rounded font-mono transition-colors cursor-pointer ${
-                    currentFolderId === null
+                    currentFolderPath === ''
                       ? 'font-semibold text-[#146C53] bg-[#E6F2EE]'
                       : 'text-slate-600 hover:text-[#146C53] hover:bg-slate-100'
                   }`}
                 >
                   {activeBucket.name}
                 </button>
-                {breadcrumbFolders.map((folder, index) => {
-                  const isLast = index === breadcrumbFolders.length - 1;
+                {breadcrumbSegments.map((segment, index) => {
+                  const isLast = index === breadcrumbSegments.length - 1;
+                  const targetPath = breadcrumbSegments.slice(0, index + 1).join('/');
                   return (
-                    <React.Fragment key={folder.id}>
+                    <React.Fragment key={targetPath}>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <button
                         type="button"
-                        onClick={() => setCurrentFolderId(folder.id)}
+                        onClick={() => setCurrentFolderPath(targetPath)}
                         className={`px-1.5 py-1 rounded font-mono transition-colors cursor-pointer ${
                           isLast
                             ? 'font-semibold text-[#146C53] bg-[#E6F2EE]'
                             : 'text-slate-600 hover:text-[#146C53] hover:bg-slate-100'
                         }`}
                       >
-                        {folder.name}
+                        {segment}
                       </button>
                     </React.Fragment>
                   );
@@ -927,7 +914,6 @@ export default function App() {
                 <ObjectTable
                   folders={visibleFolders}
                   files={visibleFiles}
-                  bucketMap={bucketMap}
                   isGlobalSearch={isSearching && searchScope === 'all'}
                   onOpenFolder={handleOpenFolder}
                   onPreviewFile={(file) => setPreviewFile(file)}
@@ -966,9 +952,7 @@ export default function App() {
 
       <FilePreviewModal
         file={previewFile}
-        bucketName={
-          previewFile ? bucketMap.get(previewFile.bucket_id)?.name ?? 'bucket' : ''
-        }
+        bucketName={previewFile ? previewFile.bucket_name : ''}
         onClose={() => setPreviewFile(null)}
         onDownload={handleDownloadFile}
       />

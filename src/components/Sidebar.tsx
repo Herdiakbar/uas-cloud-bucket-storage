@@ -3,21 +3,21 @@ import { StorageBucket, formatBytes } from '../types/storage';
 
 interface SidebarProps {
   buckets: StorageBucket[];
-  activeBucketId: string | null;
+  activeBucketName: string | null;
   fileCountByBucket: Record<string, number>;
   totalSizeBytes: number;
   isConnected: boolean;
   isLoading: boolean;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
-  onSelectBucket: (bucketId: string) => void;
+  onSelectBucket: (bucketName: string) => void;
   onOpenCreateBucket: () => void;
   onOpenSqlSetup?: () => void;
 }
 
 export function Sidebar({
   buckets,
-  activeBucketId,
+  activeBucketName,
   fileCountByBucket,
   totalSizeBytes,
   isConnected,
@@ -91,15 +91,15 @@ export function Sidebar({
         ) : (
           <nav className="space-y-1" aria-label="Daftar Bucket">
             {buckets.map((bucket) => {
-              const isActive = bucket.id === activeBucketId;
-              const fileCount = fileCountByBucket[bucket.id] ?? 0;
+              const isActive = bucket.name === activeBucketName;
+              const fileCount = fileCountByBucket[bucket.name] ?? 0;
 
               return (
                 <button
-                  key={bucket.id}
+                  key={bucket.name}
                   type="button"
                   onClick={() => {
-                    onSelectBucket(bucket.id);
+                    onSelectBucket(bucket.name);
                     onCloseMobile();
                   }}
                   className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer text-left ${

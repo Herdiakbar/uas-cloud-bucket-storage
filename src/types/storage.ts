@@ -1,5 +1,4 @@
 export interface StorageBucket {
-  id: string;
   name: string;
   description: string;
   created_at: string;
@@ -7,25 +6,24 @@ export interface StorageBucket {
 
 export interface StorageFolder {
   id: string;
-  bucket_id: string;
+  bucket_name: string;
   name: string;
-  parent_id: string | null;
-  path: string;
+  parent_path: string;
+  full_path: string;
   created_at: string;
 }
 
 export interface StorageFile {
   id: string;
-  bucket_id: string;
-  folder_id: string | null;
+  bucket_name: string;
+  folder_path: string;
   name: string;
-  size: number;
-  mime_type: string;
+  size_bytes: number;
+  file_type: string;
   extension: FileFormat;
   storage_path: string;
   public_url: string;
-  folder_path: string;
-  created_at: string;
+  uploaded_at: string;
 }
 
 export type FileFormat = 'PDF' | 'DOCX' | 'XLSX' | 'JPG' | 'OTHER';
@@ -102,22 +100,33 @@ export const DEFAULT_FOLDER_SUGGESTIONS: string[] = [
 
 export const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'xlsx', 'jpg', 'jpeg'] as const;
 
-export function getFileFormat(fileName: string, mimeType?: string): FileFormat {
+export function getFileFormat(fileName: string, mimeOrType?: string): FileFormat {
   const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
-  if (ext === 'pdf' || mimeType === 'application/pdf') return 'PDF';
+  const typeUpper = (mimeOrType ?? '').toUpperCase();
+  if (ext === 'pdf' || typeUpper === 'PDF' || mimeOrType === 'application/pdf') return 'PDF';
   if (
     ext === 'docx' ||
-    mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    typeUpper === 'DOCX' ||
+    mimeOrType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
     return 'DOCX';
   }
   if (
     ext === 'xlsx' ||
-    mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    typeUpper === 'XLSX' ||
+    mimeOrType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   ) {
     return 'XLSX';
   }
-  if (ext === 'jpg' || ext === 'jpeg' || mimeType === 'image/jpeg') return 'JPG';
+  if (
+    ext === 'jpg' ||
+    ext === 'jpeg' ||
+    typeUpper === 'JPG' ||
+    typeUpper === 'JPEG' ||
+    mimeOrType === 'image/jpeg'
+  ) {
+    return 'JPG';
+  }
   return 'OTHER';
 }
 

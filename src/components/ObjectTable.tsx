@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import {
   FileFormat,
-  StorageBucket,
   StorageFile,
   StorageFolder,
   formatBytes,
@@ -20,7 +19,6 @@ import {
 interface ObjectTableProps {
   folders: StorageFolder[];
   files: StorageFile[];
-  bucketMap: Map<string, StorageBucket>;
   isGlobalSearch: boolean;
   onOpenFolder: (folder: StorageFolder) => void;
   onPreviewFile: (file: StorageFile) => void;
@@ -66,7 +64,6 @@ function FileIcon({ format }: { format: FileFormat }) {
 export function ObjectTable({
   folders,
   files,
-  bucketMap,
   isGlobalSearch,
   onOpenFolder,
   onPreviewFile,
@@ -91,8 +88,7 @@ export function ObjectTable({
           <tbody className="divide-y divide-slate-100 text-sm">
             {/* Folders */}
             {folders.map((folder) => {
-              const bucketName = bucketMap.get(folder.bucket_id)?.name ?? 'bucket';
-              const displayPath = `${bucketName}/${folder.path}/`;
+              const displayPath = `${folder.bucket_name}/${folder.full_path}/`;
 
               return (
                 <tr
@@ -109,7 +105,7 @@ export function ObjectTable({
                       <span className="truncate">{folder.name}</span>
                       {isGlobalSearch && (
                         <span className="text-xs font-normal text-slate-400 shrink-0">
-                          ({bucketName})
+                          ({folder.bucket_name})
                         </span>
                       )}
                     </button>
@@ -153,10 +149,9 @@ export function ObjectTable({
 
             {/* Files */}
             {files.map((file) => {
-              const bucketName = bucketMap.get(file.bucket_id)?.name ?? 'bucket';
               const displayPath = file.folder_path
-                ? `${bucketName}/${file.folder_path}/`
-                : `${bucketName}/`;
+                ? `${file.bucket_name}/${file.folder_path}/`
+                : `${file.bucket_name}/`;
 
               return (
                 <tr
@@ -171,13 +166,18 @@ export function ObjectTable({
                     >
                       <FileIcon format={file.extension} />
                       <span className="truncate">{file.name}</span>
+                      {isGlobalSearch && (
+                        <span className="text-xs font-normal text-slate-400 shrink-0">
+                          ({file.bucket_name})
+                        </span>
+                      )}
                     </button>
                   </td>
                   <td className="py-2.5 px-4">
                     <FormatBadge format={file.extension} />
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                    {formatBytes(file.size)}
+                    {formatBytes(file.size_bytes)}
                   </td>
                   <td
                     className="py-2.5 px-4 font-mono text-xs text-slate-500 max-w-[260px] truncate"
@@ -186,7 +186,7 @@ export function ObjectTable({
                     {displayPath}
                   </td>
                   <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
-                    {formatTimestamp(file.created_at)}
+                    {formatTimestamp(file.uploaded_at)}
                   </td>
                   <td className="py-2.5 px-4">
                     <div className="flex items-center justify-end gap-1.5">

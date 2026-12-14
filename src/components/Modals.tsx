@@ -451,11 +451,11 @@ export function FilePreviewModal({
                 {file.extension}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatBytes(file.size)}</span>
+              <span className="font-mono tabular-nums">{formatBytes(file.size_bytes)}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono truncate max-w-[320px]">{fullPath}</span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{formatTimestamp(file.created_at)}</span>
+              <span className="tabular-nums">{formatTimestamp(file.uploaded_at)}</span>
             </div>
           </div>
 
@@ -539,7 +539,7 @@ export function FilePreviewModal({
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] text-white text-xs font-semibold cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Unduh Dokumen ({formatBytes(file.size)})</span>
+                  <span>Unduh Dokumen ({formatBytes(file.size_bytes)})</span>
                 </button>
               </div>
             </div>
@@ -630,7 +630,7 @@ export function DeleteConfirmModal({
   } else {
     title = 'Hapus File?';
     itemName = target.file.name;
-    description = `File "${target.file.name}" (${formatBytes(target.file.size)}) akan dihapus permanen dari Supabase Storage dan metadata database.`;
+    description = `File "${target.file.name}" (${formatBytes(target.file.size_bytes)}) akan dihapus permanen dari Supabase Storage dan metadata database.`;
   }
 
   return (

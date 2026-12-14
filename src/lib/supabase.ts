@@ -23,40 +23,37 @@ export interface SupabaseConnectionError {
 export const SUPABASE_SETUP_SQL = `-- Jalankan skrip ini di Supabase SQL Editor untuk menyiapkan tabel & akses publik
 
 CREATE TABLE IF NOT EXISTS public.storage_buckets (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name text UNIQUE NOT NULL,
+  name text PRIMARY KEY,
   description text DEFAULT '',
   created_at timestamptz DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.storage_folders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bucket_id uuid NOT NULL REFERENCES public.storage_buckets(id) ON DELETE CASCADE,
+  bucket_name text NOT NULL REFERENCES public.storage_buckets(name) ON DELETE CASCADE,
   name text NOT NULL,
-  parent_id uuid REFERENCES public.storage_folders(id) ON DELETE CASCADE,
-  path text NOT NULL DEFAULT '',
+  parent_path text NOT NULL DEFAULT '',
   created_at timestamptz DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.storage_files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bucket_id uuid NOT NULL REFERENCES public.storage_buckets(id) ON DELETE CASCADE,
-  folder_id uuid REFERENCES public.storage_folders(id) ON DELETE CASCADE,
+  bucket_name text NOT NULL REFERENCES public.storage_buckets(name) ON DELETE CASCADE,
+  folder_path text NOT NULL DEFAULT '',
   name text NOT NULL,
-  size bigint NOT NULL DEFAULT 0,
-  mime_type text DEFAULT '',
+  file_type text DEFAULT '',
+  size_bytes bigint NOT NULL DEFAULT 0,
   storage_path text NOT NULL,
   public_url text NOT NULL,
+  uploaded_at timestamptz DEFAULT now(),
   created_at timestamptz DEFAULT now()
 );
 
--- Berikan hak akses tabel ke role anon & authenticated
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT ALL ON TABLE public.storage_buckets TO anon, authenticated;
 GRANT ALL ON TABLE public.storage_folders TO anon, authenticated;
 GRANT ALL ON TABLE public.storage_files TO anon, authenticated;
 
--- Aktifkan RLS dengan kebijakan akses publik penuh untuk simulasi Cloud Storage
 ALTER TABLE public.storage_buckets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.storage_folders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.storage_files ENABLE ROW LEVEL SECURITY;
@@ -70,7 +67,6 @@ CREATE POLICY "Public access folders" ON public.storage_folders FOR ALL TO anon,
 DROP POLICY IF EXISTS "Public access files" ON public.storage_files;
 CREATE POLICY "Public access files" ON public.storage_files FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
--- Kebijakan bucket fisik Supabase Storage: akademik-storage
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('akademik-storage', 'akademik-storage', true)
 ON CONFLICT (id) DO UPDATE SET public = true;
@@ -105,9 +101,13 @@ function parseSupabaseError(error: unknown): SupabaseConnectionError {
   };
 }
 
+function normalizePath(path: unknown): string {
+  if (typeof path !== 'string') return '';
+  return path.replace(/^\/+|\/+$/g, '');
+}
+
 function mapBucketRow(row: Record<string, unknown>): StorageBucket {
   return {
-    id: String(row.id ?? ''),
     name: String(row.name ?? ''),
     description: String(row.description ?? ''),
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -115,17 +115,21 @@ function mapBucketRow(row: Record<string, unknown>): StorageBucket {
 }
 
 function mapFolderRow(row: Record<string, unknown>): StorageFolder {
+  const name = String(row.name ?? '');
+  const parentPath = normalizePath(row.parent_path);
+  const fullPath = parentPath ? `${parentPath}/${name}` : name;
+
   return {
-    id: String(row.id ?? ''),
-    bucket_id: String(row.bucket_id ?? ''),
-    name: String(row.name ?? ''),
-    parent_id: row.parent_id ? String(row.parent_id) : null,
-    path: String(row.path ?? row.name ?? ''),
+    id: String(row.id ?? `${row.bucket_name ?? ''}:${fullPath}`),
+    bucket_name: String(row.bucket_name ?? ''),
+    name,
+    parent_path: parentPath,
+    full_path: fullPath,
     created_at: String(row.created_at ?? new Date().toISOString()),
   };
 }
 
-function deriveFolderPathFromStoragePath(storagePath: string, bucketName?: string): string {
+function deriveFolderPathFromStoragePath(storagePath: string, bucketName: string): string {
   if (!storagePath) return '';
   const parts = storagePath.split('/').filter(Boolean);
   if (parts.length <= 1) return '';
@@ -136,37 +140,26 @@ function deriveFolderPathFromStoragePath(storagePath: string, bucketName?: strin
   return withoutFile.slice(1).join('/');
 }
 
-function mapFileRow(
-  row: Record<string, unknown>,
-  folderMap: Map<string, StorageFolder>,
-  bucketMap: Map<string, StorageBucket>
-): StorageFile {
-  const name = String(row.name ?? row.file_name ?? 'dokumen');
-  const mimeType = String(row.mime_type ?? row.content_type ?? row.file_type ?? '');
-  const storagePath = String(row.storage_path ?? row.path ?? '');
-  const bucketId = String(row.bucket_id ?? '');
-  const folderId = row.folder_id ? String(row.folder_id) : null;
-
-  const folder = folderId ? folderMap.get(folderId) : undefined;
-  const bucket = bucketMap.get(bucketId);
-  const explicitFolderPath = typeof row.folder_path === 'string' ? row.folder_path : '';
+function mapFileRow(row: Record<string, unknown>): StorageFile {
+  const name = String(row.name ?? 'dokumen');
+  const fileType = String(row.file_type ?? row.mime_type ?? '');
+  const storagePath = String(row.storage_path ?? '');
+  const bucketName = String(row.bucket_name ?? '');
+  const explicitFolderPath = normalizePath(row.folder_path);
   const folderPath =
-    explicitFolderPath ||
-    folder?.path ||
-    deriveFolderPathFromStoragePath(storagePath, bucket?.name);
+    explicitFolderPath || deriveFolderPathFromStoragePath(storagePath, bucketName);
 
   return {
     id: String(row.id ?? ''),
-    bucket_id: bucketId,
-    folder_id: folderId,
-    name,
-    size: Number(row.size ?? row.file_size ?? 0),
-    mime_type: mimeType,
-    extension: getFileFormat(name, mimeType),
-    storage_path: storagePath,
-    public_url: String(row.public_url ?? row.url ?? ''),
+    bucket_name: bucketName,
     folder_path: folderPath,
-    created_at: String(row.created_at ?? row.uploaded_at ?? new Date().toISOString()),
+    name,
+    size_bytes: Number(row.size_bytes ?? row.size ?? 0),
+    file_type: fileType,
+    extension: getFileFormat(name, fileType),
+    storage_path: storagePath,
+    public_url: String(row.public_url ?? ''),
+    uploaded_at: String(row.uploaded_at ?? row.created_at ?? new Date().toISOString()),
   };
 }
 
@@ -185,14 +178,14 @@ export async function fetchAllStorageData(): Promise<{
   if (foldersRes.error) throw parseSupabaseError(foldersRes.error);
   if (filesRes.error) throw parseSupabaseError(filesRes.error);
 
-  const buckets = (bucketsRes.data ?? []).map((r) => mapBucketRow(r as Record<string, unknown>));
-  const folders = (foldersRes.data ?? []).map((r) => mapFolderRow(r as Record<string, unknown>));
-
-  const bucketMap = new Map(buckets.map((b) => [b.id, b]));
-  const folderMap = new Map(folders.map((f) => [f.id, f]));
-
+  const buckets = (bucketsRes.data ?? [])
+    .map((r) => mapBucketRow(r as Record<string, unknown>))
+    .filter((b) => Boolean(b.name));
+  const folders = (foldersRes.data ?? []).map((r) =>
+    mapFolderRow(r as Record<string, unknown>)
+  );
   const files = (filesRes.data ?? []).map((r) =>
-    mapFileRow(r as Record<string, unknown>, folderMap, bucketMap)
+    mapFileRow(r as Record<string, unknown>)
   );
 
   return { buckets, folders, files };
@@ -212,18 +205,18 @@ export async function createBucket(name: string, description: string): Promise<S
 }
 
 export async function createFolder(params: {
-  bucketId: string;
+  bucketName: string;
   name: string;
-  parentId: string | null;
-  path: string;
+  parentPath: string;
 }): Promise<StorageFolder> {
+  const cleanParentPath = normalizePath(params.parentPath);
+
   const { data, error } = await supabase
     .from('storage_folders')
     .insert({
-      bucket_id: params.bucketId,
+      bucket_name: params.bucketName,
       name: params.name,
-      parent_id: params.parentId,
-      path: params.path,
+      parent_path: cleanParentPath,
     })
     .select()
     .single();
@@ -237,13 +230,12 @@ export async function createFolder(params: {
 export async function uploadFileToBucket(params: {
   file: File;
   bucket: StorageBucket;
-  folderId: string | null;
   folderPath: string;
 }): Promise<StorageFile> {
-  const { file, bucket, folderId, folderPath } = params;
+  const { file, bucket, folderPath } = params;
   const timestamp = Date.now();
   const safeName = sanitizeFileName(file.name) || `dokumen_${timestamp}`;
-  const cleanFolderPath = folderPath.replace(/^\/+|\/+$/g, '');
+  const cleanFolderPath = normalizePath(folderPath);
   const storagePath = cleanFolderPath
     ? `${bucket.name}/${cleanFolderPath}/${timestamp}_${safeName}`
     : `${bucket.name}/${timestamp}_${safeName}`;
@@ -262,15 +254,16 @@ export async function uploadFileToBucket(params: {
 
   const { data: urlData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
   const publicUrl = urlData.publicUrl;
+  const format = getFileFormat(file.name, file.type);
 
   const { data: insertedRow, error: dbError } = await supabase
     .from('storage_files')
     .insert({
-      bucket_id: bucket.id,
-      folder_id: folderId,
+      bucket_name: bucket.name,
+      folder_path: cleanFolderPath,
       name: file.name,
-      size: file.size,
-      mime_type: file.type || 'application/octet-stream',
+      file_type: format,
+      size_bytes: file.size,
       storage_path: storagePath,
       public_url: publicUrl,
     })
@@ -278,25 +271,11 @@ export async function uploadFileToBucket(params: {
     .single();
 
   if (dbError) {
-    // Rollback orphaned storage object if metadata insert fails
     await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
     throw parseSupabaseError(dbError);
   }
 
-  const row = insertedRow as Record<string, unknown>;
-  return {
-    id: String(row.id ?? ''),
-    bucket_id: bucket.id,
-    folder_id: folderId,
-    name: String(row.name ?? file.name),
-    size: Number(row.size ?? file.size),
-    mime_type: String(row.mime_type ?? file.type),
-    extension: getFileFormat(file.name, file.type),
-    storage_path: storagePath,
-    public_url: publicUrl,
-    folder_path: cleanFolderPath,
-    created_at: String(row.created_at ?? new Date().toISOString()),
-  };
+  return mapFileRow(insertedRow as Record<string, unknown>);
 }
 
 export async function deleteFile(file: StorageFile): Promise<void> {
@@ -320,22 +299,23 @@ export async function deleteFolder(
   allFolders: StorageFolder[],
   allFiles: StorageFile[]
 ): Promise<void> {
-  // Collect all descendant folder IDs recursively
-  const folderIdsToDelete = new Set<string>([folder.id]);
-  let added = true;
-  while (added) {
-    added = false;
-    for (const candidate of allFolders) {
-      if (candidate.parent_id && folderIdsToDelete.has(candidate.parent_id) && !folderIdsToDelete.has(candidate.id)) {
-        folderIdsToDelete.add(candidate.id);
-        added = true;
-      }
-    }
-  }
+  const targetPrefix = folder.full_path;
+
+  const foldersToDelete = allFolders.filter(
+    (f) =>
+      f.bucket_name === folder.bucket_name &&
+      (f.id === folder.id ||
+        f.parent_path === targetPrefix ||
+        f.parent_path.startsWith(`${targetPrefix}/`))
+  );
 
   const filesToDelete = allFiles.filter(
-    (f) => f.folder_id && folderIdsToDelete.has(f.folder_id)
+    (f) =>
+      f.bucket_name === folder.bucket_name &&
+      (f.folder_path === targetPrefix ||
+        f.folder_path.startsWith(`${targetPrefix}/`))
   );
+
   const storagePaths = filesToDelete.map((f) => f.storage_path).filter(Boolean);
 
   if (storagePaths.length > 0) {
@@ -360,13 +340,17 @@ export async function deleteFolder(
     }
   }
 
-  const { error: foldersDbError } = await supabase
-    .from('storage_folders')
-    .delete()
-    .in('id', Array.from(folderIdsToDelete));
-
-  if (foldersDbError) {
-    throw parseSupabaseError(foldersDbError);
+  if (foldersToDelete.length > 0) {
+    const { error: foldersDbError } = await supabase
+      .from('storage_folders')
+      .delete()
+      .in(
+        'id',
+        foldersToDelete.map((f) => f.id)
+      );
+    if (foldersDbError) {
+      throw parseSupabaseError(foldersDbError);
+    }
   }
 }
 
@@ -385,23 +369,22 @@ export async function deleteBucket(
     }
   }
 
-  // Delete database records (files -> folders -> bucket)
   const { error: filesErr } = await supabase
     .from('storage_files')
     .delete()
-    .eq('bucket_id', bucket.id);
+    .eq('bucket_name', bucket.name);
   if (filesErr) throw parseSupabaseError(filesErr);
 
   const { error: foldersErr } = await supabase
     .from('storage_folders')
     .delete()
-    .eq('bucket_id', bucket.id);
+    .eq('bucket_name', bucket.name);
   if (foldersErr) throw parseSupabaseError(foldersErr);
 
   const { error: bucketErr } = await supabase
     .from('storage_buckets')
     .delete()
-    .eq('id', bucket.id);
+    .eq('name', bucket.name);
   if (bucketErr) throw parseSupabaseError(bucketErr);
 }
 
@@ -423,7 +406,6 @@ export async function downloadFile(file: StorageFile): Promise<void> {
     }
   }
 
-  // Fallback to fetching public_url
   const response = await fetch(file.public_url);
   if (!response.ok) {
     throw new Error('Gagal mengunduh file dari Supabase Storage.');
