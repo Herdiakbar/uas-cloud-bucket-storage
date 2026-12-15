@@ -1,166 +1,204 @@
-import { CheckCircle2, Database, HardDrive, Plus, AlertTriangle, X } from 'lucide-react';
-import { StorageBucket, formatBytes } from '../types/storage';
+import React from 'react';
+import {
+  LayoutDashboard,
+  Database,
+  FolderOpen,
+  Search,
+  Activity,
+  Settings,
+  Plus,
+  Cloud,
+  X,
+  CheckCircle2,
+} from 'lucide-react';
 
-interface SidebarProps {
-  buckets: StorageBucket[];
-  activeBucketName: string | null;
-  fileCountByBucket: Record<string, number>;
-  totalSizeBytes: number;
-  isConnected: boolean;
-  isLoading: boolean;
-  isOpenMobile: boolean;
-  onCloseMobile: () => void;
-  onSelectBucket: (bucketName: string) => void;
-  onOpenCreateBucket: () => void;
-  onOpenSqlSetup?: () => void;
+export type NavMenu =
+  | 'dashboard'
+  | 'buckets'
+  | 'files'
+  | 'search'
+  | 'activity'
+  | 'settings';
+
+interface BucketItem {
+  id: string;
+  name: string;
+  fileCount?: number;
 }
 
-export function Sidebar({
+interface SidebarProps {
+  activeMenu: NavMenu;
+  onSelectMenu: (menu: NavMenu) => void;
+  buckets: BucketItem[];
+  selectedBucketId: string;
+  onSelectBucket: (bucketId: string) => void;
+  totalSizeLabel: string;
+  onOpenCreateBucket: () => void;
+  isOpenMobile: boolean;
+  onCloseMobile: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeMenu,
+  onSelectMenu,
   buckets,
-  activeBucketName,
-  fileCountByBucket,
-  totalSizeBytes,
-  isConnected,
-  isLoading,
+  selectedBucketId,
+  onSelectBucket,
+  totalSizeLabel,
+  onOpenCreateBucket,
   isOpenMobile,
   onCloseMobile,
-  onSelectBucket,
-  onOpenCreateBucket,
-  onOpenSqlSetup,
-}: SidebarProps) {
+}) => {
+  const navItems: { id: NavMenu; label: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    {
+      id: 'buckets',
+      label: 'Bucket Storage',
+      icon: <Database className="w-4 h-4" />,
+      badge: String(buckets.length),
+    },
+    { id: 'files', label: 'File Manager', icon: <FolderOpen className="w-4 h-4" /> },
+    { id: 'search', label: 'Pencarian', icon: <Search className="w-4 h-4" /> },
+    { id: 'activity', label: 'Aktivitas', icon: <Activity className="w-4 h-4" /> },
+    { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" /> },
+  ];
+
+  const handleNavClick = (menu: NavMenu) => {
+    onSelectMenu(menu);
+    onCloseMobile();
+  };
+
   const sidebarContent = (
-    <aside className="w-[260px] shrink-0 bg-white border-r border-slate-200 flex flex-col h-full select-none">
-      {/* Header */}
-      <div className="p-5 border-b border-slate-200">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#E6F2EE] text-[#146C53] flex items-center justify-center shrink-0">
-              <HardDrive className="w-4 h-4" />
+    <aside className="w-72 h-full bg-white border-r border-slate-200 flex flex-col justify-between select-none">
+      <div className="p-4 overflow-y-auto space-y-5">
+        {/* Header Brand */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center shadow-sm shadow-blue-200">
+              <Cloud className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-[15px] font-bold text-slate-900 leading-tight truncate">
-                Bucket Storage
+            <div>
+              <h1 className="font-bold text-slate-800 text-base leading-tight">
+                Cloud Bucket
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5 truncate">
-                Cloud Object Storage Akademik
-              </p>
+              <p className="text-xs text-slate-500">Object Storage Akademik</p>
             </div>
           </div>
           <button
-            type="button"
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-            aria-label="Tutup sidebar"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+            aria-label="Tutup Menu"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Tombol Utama */}
         <button
-          type="button"
-          onClick={onOpenCreateBucket}
-          className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#146C53] hover:bg-[#0F5541] active:bg-[#0B4232] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          onClick={() => {
+            onOpenCreateBucket();
+            onCloseMobile();
+          }}
+          className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm shadow-blue-200 transition"
         >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>Buat bucket</span>
+          <Plus className="w-4 h-4" />
+          Buat Bucket Baru
         </button>
-      </div>
 
-      {/* Bucket List */}
-      <div className="flex-1 overflow-y-auto px-3 py-4">
-        <div className="px-2.5 mb-2 flex items-center justify-between text-xs font-medium text-slate-500">
-          <span>Daftar Bucket</span>
-          <span className="font-mono tabular-nums">{buckets.length}</span>
-        </div>
-
-        {isLoading ? (
-          <div className="space-y-1.5 px-1">
-            {[1, 2, 3].map((item) => (
-              <div
-                key={item}
-                className="h-9 rounded-lg bg-slate-100 animate-pulse"
-              />
-            ))}
-          </div>
-        ) : buckets.length === 0 ? (
-          <div className="px-2.5 py-6 text-center">
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Belum ada bucket tersedia. Buat bucket akademik pertama Anda.
-            </p>
-          </div>
-        ) : (
-          <nav className="space-y-1" aria-label="Daftar Bucket">
-            {buckets.map((bucket) => {
-              const isActive = bucket.name === activeBucketName;
-              const fileCount = fileCountByBucket[bucket.name] ?? 0;
-
+        {/* Menu Utama (6 Tampilan) */}
+        <div>
+          <p className="px-2 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Menu Navigasi
+          </p>
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const isActive = activeMenu === item.id;
               return (
                 <button
-                  key={bucket.name}
-                  type="button"
-                  onClick={() => {
-                    onSelectBucket(bucket.name);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer text-left ${
+                  key={item.id}
+                  onClick={() => handleNavClick(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition ${
                     isActive
-                      ? 'bg-[#E6F2EE] text-[#146C53] font-semibold'
-                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
+                      : 'text-slate-600 hover:bg-blue-50 hover:text-blue-700'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Database
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-[#146C53]' : 'text-slate-400'
+                  <span className="flex items-center gap-3">
+                    {item.icon}
+                    {item.label}
+                  </span>
+                  {item.badge && (
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                        isActive
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-slate-100 text-slate-600'
                       }`}
-                    />
-                    <span className="truncate">{bucket.name}</span>
-                  </span>
-                  <span
-                    className={`font-mono tabular-nums text-xs shrink-0 ${
-                      isActive ? 'text-[#146C53]' : 'text-slate-400'
-                    }`}
-                  >
-                    {fileCount}
-                  </span>
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
-        )}
-      </div>
-
-      {/* Footer */}
-      <div className="p-4 border-t border-slate-200 bg-slate-50/70 space-y-2.5">
-        <div className="text-xs text-slate-600 leading-relaxed">
-          Total terpakai:{' '}
-          <span className="font-semibold text-slate-900 font-mono tabular-nums">
-            {formatBytes(totalSizeBytes)}
-          </span>{' '}
-          di{' '}
-          <span className="font-semibold text-slate-900 font-mono tabular-nums">
-            {buckets.length}
-          </span>{' '}
-          bucket
         </div>
 
-        {isConnected ? (
-          <div className="flex items-center gap-2 text-xs font-medium text-[#146C53]">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Supabase Cloud Storage Aktif</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenSqlSetup}
-            className="w-full flex items-center gap-2 text-xs font-medium text-amber-700 hover:text-amber-800 text-left cursor-pointer"
-          >
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span className="underline underline-offset-2">
-              Perlu Konfigurasi Izin SQL
+        {/* Akses Cepat Bucket */}
+        <div className="pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between px-2 mb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Akses Cepat Bucket
             </span>
-          </button>
-        )}
+            <span className="text-xs font-semibold text-blue-600">
+              {buckets.length}
+            </span>
+          </div>
+          <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+            {buckets.map((bucket) => {
+              const isSelected =
+                bucket.id === selectedBucketId && activeMenu === 'files';
+              return (
+                <button
+                  key={bucket.id}
+                  onClick={() => {
+                    onSelectBucket(bucket.id);
+                    onSelectMenu('files');
+                    onCloseMobile();
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition ${
+                    isSelected
+                      ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Database className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                    <span className="truncate">{bucket.name}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-semibold">
+                    {bucket.fileCount ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Status Cloud */}
+      <div className="p-4 border-t border-slate-100 bg-slate-50/70 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-slate-500">Total Terpakai</span>
+          <span className="font-semibold text-slate-800">{totalSizeLabel}</span>
+        </div>
+        <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div className="h-full bg-blue-600 rounded-full w-1/3" />
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-blue-700 font-medium pt-1">
+          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          <span>Supabase Cloud Storage Aktif</span>
+        </div>
       </div>
     </aside>
   );
@@ -168,19 +206,20 @@ export function Sidebar({
   return (
     <>
       {/* Desktop Sidebar */}
-      <div className="hidden lg:block h-full">{sidebarContent}</div>
+      <div className="hidden lg:block h-screen sticky top-0 shrink-0">
+        {sidebarContent}
+      </div>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Mobile Drawer */}
       {isOpenMobile && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
             onClick={onCloseMobile}
-            aria-hidden="true"
           />
-          <div className="relative z-10 h-full shadow-xl">{sidebarContent}</div>
+          <div className="relative z-10 h-full">{sidebarContent}</div>
         </div>
       )}
     </>
   );
-}
+};
