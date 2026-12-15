@@ -3,50 +3,49 @@ import {
   AlertTriangle,
   Check,
   Copy,
-  Database,
   Download,
   ExternalLink,
-  FileSpreadsheet,
   FileText,
   FolderPlus,
-  Image as ImageIcon,
   Loader2,
+  Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  DEFAULT_FOLDER_SUGGESTIONS,
-  FOLDER_SUGGESTIONS,
-  RECOMMENDED_BUCKETS,
-  StorageBucket,
-  StorageFile,
-  StorageFolder,
-  formatBytes,
-  formatTimestamp,
-  sanitizeBucketName,
-  sanitizeFolderName,
-} from '../types/storage';
 import { SUPABASE_SETUP_SQL } from '../lib/supabase';
+import { StorageBucket, StorageFile, StorageFolder } from '../types/storage';
 
-/* -------------------------------------------------------------------------- */
-/* 1. Create Bucket Modal                                                     */
-/* -------------------------------------------------------------------------- */
+export type DeleteTarget =
+  | {
+      type: 'bucket';
+      bucket: StorageBucket;
+      folderCount: number;
+      fileCount: number;
+    }
+  | {
+      type: 'folder';
+      folder: StorageFolder;
+    }
+  | {
+      type: 'file';
+      file: StorageFile;
+    };
 
 interface CreateBucketModalProps {
   isOpen: boolean;
-  existingBucketNames: string[];
   isSubmitting: boolean;
+  existingNames: string[];
   onClose: () => void;
-  onSubmit: (name: string, description: string) => Promise<void>;
+  onSubmit: (name: string, description: string) => Promise<void> | void;
 }
 
-export function CreateBucketModal({
+export const CreateBucketModal: React.FC<CreateBucketModalProps> = ({
   isOpen,
-  existingBucketNames,
   isSubmitting,
+  existingNames,
   onClose,
   onSubmit,
-}: CreateBucketModalProps) {
+}) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -61,409 +60,298 @@ export function CreateBucketModal({
 
   if (!isOpen) return null;
 
-  const existingSet = new Set(existingBucketNames.map((n) => n.toLowerCase()));
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = sanitizeBucketName(name);
-    if (!cleaned) {
-      setError('Nama bucket wajib diisi (huruf kecil, angka, dan tanda hubung).');
+    const cleanName = name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    if (!cleanName) {
+      setError('Nama bucket wajib diisi (huruf kecil, angka, atau tanda hubung).');
       return;
     }
-    if (cleaned.length < 3) {
-      setError('Nama bucket minimal 3 karakter.');
+    if (existingNames.includes(cleanName)) {
+      setError(`Bucket "${cleanName}" sudah ada.`);
       return;
     }
-    if (existingSet.has(cleaned)) {
-      setError(`Bucket "${cleaned}" sudah ada.`);
-      return;
-    }
+
     setError(null);
     try {
-      await onSubmit(cleaned, description.trim() || 'Penyimpanan dokumen akademik');
+      await onSubmit(cleanName, description.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat bucket.');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-bucket-title"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+        onClick={isSubmitting ? undefined : onClose}
+      />
+      <div className="relative z-10 w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#E6F2EE] text-[#146C53] flex items-center justify-center">
-              <Database className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Plus className="w-5 h-5" />
             </div>
-            <div>
-              <h2 id="create-bucket-title" className="text-base font-bold text-slate-900">
-                Buat Bucket Baru
-              </h2>
-              <p className="text-xs text-slate-500">
-                Wadah objek penyimpanan publik untuk dokumen akademik
-              </p>
-            </div>
+            <h3 className="text-base font-bold text-slate-800">Buat Bucket Baru</h3>
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-            aria-label="Tutup modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Quick-fill Pills */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-2">
-              Pilih Cepat Bucket Akademik Standar
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {RECOMMENDED_BUCKETS.map((preset) => {
-                const alreadyExists = existingSet.has(preset.name);
-                const isSelected = sanitizeBucketName(name) === preset.name;
-                return (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    disabled={alreadyExists}
-                    onClick={() => {
-                      setName(preset.name);
-                      setDescription(preset.description);
-                      setError(null);
-                    }}
-                    title={preset.description}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                      alreadyExists
-                        ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed line-through'
-                        : isSelected
-                          ? 'bg-[#E6F2EE] text-[#146C53] border-[#146C53] font-semibold cursor-pointer'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-[#146C53] hover:text-[#146C53] cursor-pointer'
-                    }`}
-                  >
-                    {preset.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Nama Bucket */}
-          <div>
-            <label htmlFor="bucket-name-input" className="block text-sm font-medium text-slate-700 mb-1.5">
-              Nama Bucket
-            </label>
-            <input
-              id="bucket-name-input"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: bucket-akademik"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#146C53]/20 focus:border-[#146C53]"
-              autoFocus
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Format slug otomatis: huruf kecil, angka, dan tanda hubung (<code className="font-mono">-</code>).
-            </p>
-          </div>
-
-          {/* Keterangan Fungsi */}
-          <div>
-            <label htmlFor="bucket-desc-input" className="block text-sm font-medium text-slate-700 mb-1.5">
-              Keterangan Fungsi
-            </label>
-            <input
-              id="bucket-desc-input"
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Contoh: Penyimpanan data mahasiswa"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#146C53]/20 focus:border-[#146C53]"
-            />
-          </div>
-
+        <form onSubmit={handleFormSubmit} className="space-y-4">
           {error && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
               {error}
             </div>
           )}
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Nama Bucket
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="contoh: bucket-skripsi"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-blue-600"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Gunakan huruf kecil tanpa spasi (otomatis diformat dengan tanda hubung).
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Deskripsi Bucket
+            </label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Contoh: Penyimpanan dokumen tugas akhir"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-600"
+            />
+          </div>
+
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
-              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Buat Bucket</span>
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Buat Bucket
             </button>
           </div>
         </form>
       </div>
     </div>
   );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 2. Create Folder Modal                                                     */
-/* -------------------------------------------------------------------------- */
+};
 
 interface CreateFolderModalProps {
   isOpen: boolean;
-  activeBucket: StorageBucket | null;
-  currentPathDisplay: string;
-  existingSiblingNames: string[];
+  bucketName: string;
+  parentPath: string;
+  existingNames: string[];
   isSubmitting: boolean;
   onClose: () => void;
-  onSubmit: (folderName: string) => Promise<void>;
+  onSubmit: (folderName: string) => Promise<void> | void;
 }
 
-export function CreateFolderModal({
+export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({
   isOpen,
-  activeBucket,
-  currentPathDisplay,
-  existingSiblingNames,
+  bucketName,
+  parentPath,
+  existingNames,
   isSubmitting,
   onClose,
   onSubmit,
-}: CreateFolderModalProps) {
-  const [name, setName] = useState('');
+}) => {
+  const [folderName, setFolderName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setName('');
+      setFolderName('');
       setError(null);
     }
   }, [isOpen]);
 
-  if (!isOpen || !activeBucket) return null;
+  if (!isOpen) return null;
 
-  const suggestions =
-    FOLDER_SUGGESTIONS[activeBucket.name] ?? DEFAULT_FOLDER_SUGGESTIONS;
-  const existingSet = new Set(existingSiblingNames.map((n) => n.toLowerCase()));
+  const locationPreview = parentPath
+    ? `${bucketName}/${parentPath}/`
+    : `${bucketName}/`;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = sanitizeFolderName(name);
-    if (!cleaned) {
+    const clean = folderName.trim().replace(/[\\/]+/g, '_');
+    if (!clean) {
       setError('Nama folder tidak boleh kosong.');
       return;
     }
-    if (existingSet.has(cleaned.toLowerCase())) {
-      setError(`Folder "${cleaned}" sudah ada di lokasi ini.`);
+    if (existingNames.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+      setError(`Folder "${clean}" sudah ada di direktori ini.`);
       return;
     }
+
     setError(null);
     try {
-      await onSubmit(cleaned);
+      await onSubmit(clean);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat folder.');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-folder-title"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+        onClick={isSubmitting ? undefined : onClose}
+      />
+      <div className="relative z-10 w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#E6F2EE] text-[#146C53] flex items-center justify-center">
-              <FolderPlus className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <FolderPlus className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="create-folder-title" className="text-base font-bold text-slate-900">
-                Buat Folder Baru
-              </h2>
-              <p className="text-xs text-slate-500 font-mono truncate max-w-[260px]">
-                {currentPathDisplay}
+              <h3 className="text-base font-bold text-slate-800">Folder Baru</h3>
+              <p className="text-[11px] font-mono text-slate-400 truncate max-w-[260px]">
+                {locationPreview}
               </p>
             </div>
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-            aria-label="Tutup modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Saran Folder Otomatis */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-2">
-              Saran Folder untuk {activeBucket.name}
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map((suggestion) => {
-                const alreadyExists = existingSet.has(suggestion.toLowerCase());
-                const isSelected = sanitizeFolderName(name) === suggestion;
-                return (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    disabled={alreadyExists}
-                    onClick={() => {
-                      setName(suggestion);
-                      setError(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                      alreadyExists
-                        ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed line-through'
-                        : isSelected
-                          ? 'bg-[#E6F2EE] text-[#146C53] border-[#146C53] font-semibold cursor-pointer'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-[#146C53] hover:text-[#146C53] cursor-pointer'
-                    }`}
-                  >
-                    {suggestion}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="folder-name-input" className="block text-sm font-medium text-slate-700 mb-1.5">
-              Nama Folder
-            </label>
-            <input
-              id="folder-name-input"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Data_Mahasiswa"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#146C53]/20 focus:border-[#146C53]"
-              autoFocus
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Spasi otomatis diubah menjadi garis bawah (<code className="font-mono">_</code>).
-            </p>
-          </div>
-
+        <form onSubmit={handleFormSubmit} className="space-y-4">
           {error && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
               {error}
             </div>
           )}
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Nama Folder
+            </label>
+            <input
+              type="text"
+              required
+              value={folderName}
+              onChange={(e) => setFolderName(e.target.value)}
+              placeholder="Contoh: Semester_Ganjil"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-600"
+            />
+          </div>
+
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
-              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Buat Folder</span>
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Buat Folder
             </button>
           </div>
         </form>
       </div>
     </div>
   );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 3. File Preview Modal                                                      */
-/* -------------------------------------------------------------------------- */
+};
 
 interface FilePreviewModalProps {
   file: StorageFile | null;
-  bucketName: string;
   onClose: () => void;
   onDownload: (file: StorageFile) => void;
 }
 
-export function FilePreviewModal({
+export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   file,
-  bucketName,
   onClose,
   onDownload,
-}: FilePreviewModalProps) {
-  const [copied, setCopied] = useState(false);
-  const [imageError, setImageError] = useState(false);
-
-  useEffect(() => {
-    setCopied(false);
-    setImageError(false);
-  }, [file]);
-
+}) => {
   if (!file) return null;
 
-  const fullPath = file.folder_path
-    ? `${bucketName}/${file.folder_path}/${file.name}`
-    : `${bucketName}/${file.name}`;
-
-  const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(file.public_url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard fallback ignored silently
-    }
-  };
+  const ext = (file.extension || '').toUpperCase();
+  const isImage = ext === 'JPG' || ext === 'JPEG' || ext === 'PNG';
+  const isPdf = ext === 'PDF';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-4xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="preview-file-title"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200 bg-white">
-          <div className="min-w-0">
-            <h2
-              id="preview-file-title"
-              className="text-base font-bold text-slate-900 truncate"
-            >
-              {file.name}
-            </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-mono font-semibold text-[#146C53]">
-                {file.extension}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatBytes(file.size_bytes)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono truncate max-w-[320px]">{fullPath}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{formatTimestamp(file.uploaded_at)}</span>
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+        onClick={onClose}
+      />
+      <div className="relative z-10 w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-800 truncate">{file.name}</h3>
+              <p className="text-[11px] text-slate-400 font-mono truncate">
+                {file.bucket_name}/{file.folder_path ? `${file.folder_path}/` : ''}
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {file.public_url && (
+              <a
+                href={file.public_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Tab Baru</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => onDownload(file)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Unduh</span>
@@ -471,336 +359,191 @@ export function FilePreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-              aria-label="Tutup pratinjau"
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-auto bg-slate-50 p-6 flex items-center justify-center min-h-[320px]">
-          {file.extension === 'JPG' && !imageError ? (
-            <div className="max-w-full max-h-[60vh] rounded-lg overflow-hidden border border-slate-200 bg-white shadow-sm">
-              <img
-                src={file.public_url}
-                alt={file.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImageError(true)}
-                className="max-w-full max-h-[60vh] object-contain mx-auto"
-              />
-            </div>
-          ) : file.extension === 'PDF' ? (
-            <div className="w-full h-[62vh] flex flex-col gap-3">
-              <iframe
-                src={file.public_url}
-                title={file.name}
-                className="w-full flex-1 rounded-lg border border-slate-200 bg-white"
-              />
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>
-                  Jika pratinjau PDF tidak tampil karena pembatasan browser, buka langsung di tab baru.
-                </span>
-                <a
-                  href={file.public_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-[#146C53] hover:underline whitespace-nowrap"
-                >
-                  <span>Buka PDF di Tab Baru</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
+        <div className="flex-1 overflow-auto bg-slate-100 flex items-center justify-center p-4 min-h-[320px]">
+          {isImage && file.public_url ? (
+            <img
+              src={file.public_url}
+              alt={file.name}
+              className="max-h-[68vh] w-auto rounded-lg shadow-sm object-contain"
+            />
+          ) : isPdf && file.public_url ? (
+            <iframe
+              src={file.public_url}
+              title={file.name}
+              className="w-full h-[68vh] rounded-lg border border-slate-200 bg-white"
+            />
           ) : (
-            <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
-              <div className="w-14 h-14 mx-auto rounded-xl bg-slate-100 flex items-center justify-center">
-                {file.extension === 'XLSX' ? (
-                  <FileSpreadsheet className="w-7 h-7 text-emerald-600" />
-                ) : file.extension === 'JPG' ? (
-                  <ImageIcon className="w-7 h-7 text-violet-600" />
-                ) : (
-                  <FileText className="w-7 h-7 text-sky-600" />
-                )}
+            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center max-w-sm space-y-3">
+              <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                <FileText className="w-6 h-6" />
               </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">{file.name}</h3>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  {imageError
-                    ? 'Gambar gagal dimuat langsung. Anda dapat mengunduh atau membuka tautan publik file ini.'
-                    : `Pratinjau langsung belum tersedia untuk dokumen berformat ${file.extension}. Silakan unduh file untuk membukanya.`}
-                </p>
-              </div>
-              <div className="flex items-center justify-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => onDownload(file)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Unduh Dokumen ({formatBytes(file.size_bytes)})</span>
-                </button>
-              </div>
+              <h4 className="text-sm font-bold text-slate-800">{file.name}</h4>
+              <p className="text-xs text-slate-500">
+                Pratinjau langsung hanya tersedia untuk PDF dan gambar. Silakan unduh dokumen ({ext || 'FILE'}) untuk membukanya.
+              </p>
+              <button
+                type="button"
+                onClick={() => onDownload(file)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Unduh File Sekarang</span>
+              </button>
             </div>
           )}
-        </div>
-
-        {/* Footer Public URL */}
-        <div className="px-6 py-3 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="text-xs font-medium text-slate-500 shrink-0">URL Publik:</span>
-            <input
-              type="text"
-              readOnly
-              value={file.public_url}
-              className="flex-1 min-w-0 text-xs font-mono text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none"
-            />
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyUrl}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#146C53]" />
-                  <span className="text-[#146C53]">Disalin</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Salin URL</span>
-                </>
-              )}
-            </button>
-            <a
-              href={file.public_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Buka Tautan</span>
-            </a>
-          </div>
         </div>
       </div>
     </div>
   );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 4. Delete Confirmation Modal                                               */
-/* -------------------------------------------------------------------------- */
-
-export type DeleteTarget =
-  | { type: 'bucket'; bucket: StorageBucket; fileCount: number; folderCount: number }
-  | { type: 'folder'; folder: StorageFolder }
-  | { type: 'file'; file: StorageFile };
+};
 
 interface DeleteConfirmModalProps {
   target: DeleteTarget | null;
   isDeleting: boolean;
-  onCancel: () => void;
-  onConfirm: () => Promise<void>;
+  onClose: () => void;
+  onConfirm: () => Promise<void> | void;
 }
 
-export function DeleteConfirmModal({
+export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   target,
   isDeleting,
-  onCancel,
+  onClose,
   onConfirm,
-}: DeleteConfirmModalProps) {
+}) => {
   if (!target) return null;
 
-  let title = '';
+  let title = 'Hapus Item?';
   let description = '';
-  let itemName = '';
+  let highlightName = '';
 
   if (target.type === 'bucket') {
-    title = 'Hapus Bucket Permanen?';
-    itemName = target.bucket.name;
-    description = `Tindakan ini akan menghapus bucket "${target.bucket.name}" beserta seluruh ${target.folderCount} folder dan ${target.fileCount} file di dalamnya dari database dan Supabase Storage.`;
+    title = 'Hapus Bucket?';
+    highlightName = target.bucket.name;
+    description = `Bucket "${target.bucket.name}" beserta ${target.folderCount} folder dan ${target.fileCount} file di dalamnya akan dihapus permanen.`;
   } else if (target.type === 'folder') {
     title = 'Hapus Folder?';
-    itemName = target.folder.name;
-    description = `Folder "${target.folder.name}" beserta seluruh subfolder dan file di dalamnya akan dihapus permanen dari database dan Supabase Storage.`;
+    highlightName = target.folder.name;
+    description = `Folder "${target.folder.name}" beserta seluruh sub-folder dan file di dalamnya akan dihapus permanen.`;
   } else {
     title = 'Hapus File?';
-    itemName = target.file.name;
-    description = `File "${target.file.name}" (${formatBytes(target.file.size_bytes)}) akan dihapus permanen dari Supabase Storage dan metadata database.`;
+    highlightName = target.file.name;
+    const kb = Math.max(1, Math.round((target.file.size_bytes || 0) / 1024));
+    description = `File "${target.file.name}" (${kb} KB) akan dihapus permanen dari Supabase Storage dan metadata database.`;
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-confirm-title"
-      >
-        <div className="p-6 space-y-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 id="delete-confirm-title" className="text-base font-bold text-slate-900">
-                {title}
-              </h2>
-              <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-                {description}
-              </p>
-              <div className="mt-3 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-xs text-slate-800 break-all">
-                {itemName}
-              </div>
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+        onClick={isDeleting ? undefined : onClose}
+      />
+      <div className="relative z-10 w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-2">
+            <h3 className="text-base font-bold text-slate-900">{title}</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">{description}</p>
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 font-mono text-xs text-slate-700 break-all">
+              {highlightName}
             </div>
           </div>
+        </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              disabled={isDeleting}
-              onClick={onCancel}
-              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              disabled={isDeleting}
-              onClick={onConfirm}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
-            >
-              {isDeleting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Trash2 className="w-4 h-4" />
-              )}
-              <span>Ya, Hapus Permanen</span>
-            </button>
-          </div>
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => void onConfirm()}
+            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            {isDeleting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
+            )}
+            <span>Ya, Hapus Permanen</span>
+          </button>
         </div>
       </div>
     </div>
   );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 5. SQL Setup Helper Modal (only opened when Supabase reports permission err)*/
-/* -------------------------------------------------------------------------- */
+};
 
 interface SqlSetupModalProps {
   isOpen: boolean;
-  errorMessage: string | null;
   onClose: () => void;
-  onRetryConnection: () => void;
 }
 
-export function SqlSetupModal({
-  isOpen,
-  errorMessage,
-  onClose,
-  onRetryConnection,
-}: SqlSetupModalProps) {
+export const SqlSetupModal: React.FC<SqlSetupModalProps> = ({ isOpen, onClose }) => {
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // ignore
-    }
+    await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="w-full max-w-2xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sql-setup-title"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 id="sql-setup-title" className="text-base font-bold text-slate-900">
-                Konfigurasi Tabel & Izin Akses Supabase
-              </h2>
-              <p className="text-xs text-slate-500">
-                Jalankan skrip SQL berikut di Supabase SQL Editor agar role publik (anon) dapat mengakses tabel
-              </p>
-            </div>
-          </div>
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+        onClick={onClose}
+      />
+      <div className="relative z-10 w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-slate-800">
+            Skrip Setup SQL Supabase
+          </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto space-y-4">
-          {errorMessage && (
-            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 font-mono break-words">
-              Detail error Supabase: {errorMessage}
-            </div>
-          )}
+        <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-auto max-h-80">
+          {SUPABASE_SETUP_SQL}
+        </pre>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium cursor-pointer"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>SQL Disalin</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Salin SQL</span>
-                </>
-              )}
-            </button>
-            <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed max-h-[360px]">
-              {SUPABASE_SETUP_SQL}
-            </pre>
-          </div>
-        </div>
-
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5">
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            onClick={() => void handleCopy()}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            Tutup
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copied ? 'Tersalin' : 'Salin SQL'}</span>
           </button>
           <button
             type="button"
-            onClick={() => {
-              onClose();
-              onRetryConnection();
-            }}
-            className="px-4 py-2 rounded-lg bg-[#146C53] hover:bg-[#0F5541] text-white text-sm font-semibold cursor-pointer"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
           >
-            Muat Ulang Koneksi
+            Tutup
           </button>
         </div>
       </div>
     </div>
   );
-}
+};
