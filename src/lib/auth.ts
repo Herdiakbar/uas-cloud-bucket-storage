@@ -1,9 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-
-const authClient = createClient(supabaseUrl, supabaseAnonKey);
+import { supabase } from './supabase';
 
 export type UserRole = 'admin' | 'pengguna';
 
@@ -36,7 +31,7 @@ export function clearSession(): void {
 
 export async function loginUser(username: string, password: string): Promise<AppUser> {
   const cleanUsername = username.trim().toLowerCase();
-  const { data, error } = await authClient
+  const { data, error } = await supabase
     .from('app_users')
     .select('id, nama, username, role, created_at')
     .eq('username', cleanUsername)
@@ -63,7 +58,7 @@ export async function createUserAccount(params: {
     throw new Error('Nama, username, dan password wajib diisi.');
   }
 
-  const { data, error } = await authClient
+  const { data, error } = await supabase
     .from('app_users')
     .insert({
       nama: params.nama.trim(),
@@ -84,7 +79,7 @@ export async function createUserAccount(params: {
 }
 
 export async function fetchAllUsers(): Promise<AppUser[]> {
-  const { data, error } = await authClient
+  const { data, error } = await supabase
     .from('app_users')
     .select('id, nama, username, role, created_at')
     .order('created_at', { ascending: true });
@@ -96,7 +91,7 @@ export async function fetchAllUsers(): Promise<AppUser[]> {
 }
 
 export async function deleteUserById(id: string): Promise<void> {
-  const { error } = await authClient.from('app_users').delete().eq('id', id);
+  const { error } = await supabase.from('app_users').delete().eq('id', id);
   if (error) {
     throw new Error(`Gagal menghapus akun: ${error.message}`);
   }
