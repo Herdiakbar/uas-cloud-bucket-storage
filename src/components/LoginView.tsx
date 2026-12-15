@@ -5,8 +5,6 @@ import {
   User,
   UserPlus,
   LogIn,
-  ShieldCheck,
-  Eye,
   Loader2,
   AlertCircle,
 } from 'lucide-react';
@@ -47,13 +45,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const fillDemo = (u: string, p: string) => {
-    setMode('login');
-    setUsername(u);
-    setPassword(p);
-    setErrorMsg(null);
   };
 
   return (
@@ -182,33 +173,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             )}
             {mode === 'login' ? 'Masuk ke Aplikasi' : 'Daftar & Masuk'}
           </button>
-
-          {/* Pintasan Uji Coba Aktor */}
-          {mode === 'login' && (
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center">
-                Isi Cepat Akun Uji Coba
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo('admin', 'admin123')}
-                  className="p-2 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Akun Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo('mahasiswa', 'mhs123')}
-                  className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  Akun Pengguna
-                </button>
-              </div>
-            </div>
-          )}
         </form>
       </div>
     </div>
