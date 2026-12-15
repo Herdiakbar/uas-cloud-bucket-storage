@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Cloud,
   Database,
+  Eye,
   FolderPlus,
   Globe,
   Loader2,
@@ -29,6 +30,12 @@ import {
   uploadFileToBucket,
 } from './lib/supabase';
 import {
+  AppUser,
+  clearSession,
+  getSavedSession,
+  saveSession,
+} from './lib/auth';
+import {
   RECOMMENDED_BUCKETS,
   SearchScope,
   StorageBucket,
@@ -36,6 +43,7 @@ import {
   StorageFolder,
   isAllowedUploadFile,
 } from './types/storage';
+import { LoginView } from './components/LoginView';
 import { NavMenu, Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { BucketStorageView } from './components/BucketStorageView';
@@ -58,6 +66,8 @@ interface ToastMessage {
 }
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(() => getSavedSession());
+
   const [buckets, setBuckets] = useState<StorageBucket[]>([]);
   const [folders, setFolders] = useState<StorageFolder[]>([]);
   const [files, setFiles] = useState<StorageFile[]>([]);
@@ -89,6 +99,8 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
+
+  const isAdmin = currentUser?.role === 'admin';
 
   const addToast = useCallback((type: 'success' | 'error', text: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -127,8 +139,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadStorageData();
-  }, [loadStorageData]);
+    if (currentUser) {
+      void loadStorageData();
+    }
+  }, [currentUser, loadStorageData]);
 
   const bucketMap = useMemo(
     () => new Map(buckets.map((b) => [b.name, b])),
@@ -272,6 +286,23 @@ export default function App() {
       .map((f) => f.name);
   }, [activeBucketName, currentFolderPath, folders]);
 
+  if (!currentUser) {
+    return (
+      <LoginView
+        onLoginSuccess={(user) => {
+          saveSession(user);
+          setCurrentUser(user);
+          setActiveMenu('dashboard');
+        }}
+      />
+    );
+  }
+
+  const handleLogout = () => {
+    clearSession();
+    setCurrentUser(null);
+  };
+
   const handleNavigateMenu = (menu: NavMenu) => {
     setActiveMenu(menu);
     if (menu === 'search') {
@@ -297,7 +328,16 @@ export default function App() {
     setActiveMenu('files');
   };
 
+  const handleOpenCreateBucketGuard = () => {
+    if (!isAdmin) {
+      addToast('error', 'Mode Pengguna: Hanya Admin yang dapat membuat bucket baru.');
+      return;
+    }
+    setIsCreateBucketOpen(true);
+  };
+
   const handleCreateBucket = async (name: string, description: string) => {
+    if (!isAdmin) return;
     setIsSubmittingBucket(true);
     try {
       const created = await createBucket(name, description);
@@ -314,6 +354,7 @@ export default function App() {
   };
 
   const handleQuickCreatePresetBucket = async (name: string, description: string) => {
+    if (!isAdmin) return;
     try {
       const created = await createBucket(name, description);
       setBuckets((prev) => [...prev, created]);
@@ -329,7 +370,7 @@ export default function App() {
   };
 
   const handleCreateFolder = async (folderName: string) => {
-    if (!activeBucket) return;
+    if (!activeBucket || !isAdmin) return;
     setIsSubmittingFolder(true);
     try {
       const created = await createFolder({
@@ -351,6 +392,10 @@ export default function App() {
   };
 
   const handleUploadFiles = async (selectedFiles: FileList | File[]) => {
+    if (!isAdmin) {
+      addToast('error', 'Mode Pengguna: Hanya Admin yang dapat mengunggah file.');
+      return;
+    }
     if (!activeBucket) {
       addToast('error', 'Pilih atau buat bucket terlebih dahulu sebelum mengunggah file.');
       return;
@@ -428,7 +473,7 @@ export default function App() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !isAdmin) return;
     setIsDeleting(true);
 
     try {
@@ -504,6 +549,7 @@ export default function App() {
   };
 
   const handleDragEnter = (e: React.DragEvent) => {
+    if (!isAdmin) return;
     e.preventDefault();
     e.stopPropagation();
     dragDepthRef.current += 1;
@@ -511,11 +557,13 @@ export default function App() {
   };
 
   const handleDragOver = (e: React.DragEvent) => {
+    if (!isAdmin) return;
     e.preventDefault();
     e.stopPropagation();
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
+    if (!isAdmin) return;
     e.preventDefault();
     e.stopPropagation();
     dragDepthRef.current -= 1;
@@ -526,6 +574,7 @@ export default function App() {
   };
 
   const handleDrop = (e: React.DragEvent) => {
+    if (!isAdmin) return;
     e.preventDefault();
     e.stopPropagation();
     dragDepthRef.current = 0;
@@ -546,22 +595,22 @@ export default function App() {
 
   return (
     <div className="h-screen w-full flex overflow-hidden bg-[#F8FAFC] text-slate-900">
-      {/* Sidebar Navigasi 6 Menu */}
       <Sidebar
+        currentUser={currentUser}
+        onLogout={handleLogout}
         activeMenu={activeMenu}
         onSelectMenu={handleNavigateMenu}
         buckets={bucketSummaries}
         selectedBucketId={activeBucketName ?? ''}
         onSelectBucket={handleSelectBucket}
         totalSizeLabel={totalSizeLabel}
-        onOpenCreateBucket={() => setIsCreateBucketOpen(true)}
+        onOpenCreateBucket={handleOpenCreateBucketGuard}
         isOpenMobile={isSidebarOpenMobile}
         onCloseMobile={() => setIsSidebarOpenMobile(false)}
       />
 
-      {/* Area Konten Utama */}
       <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Top Bar Mobile (Selalu tampil di HP untuk akses menu) */}
+        {/* Top Bar Mobile */}
         <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <button
@@ -582,11 +631,10 @@ export default function App() {
             </div>
           </div>
           <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">
-            {buckets.length} Bucket
+            {isAdmin ? 'Admin' : 'Pengguna'}
           </span>
         </div>
 
-        {/* Hidden File Input */}
         <input
           ref={fileInputRef}
           type="file"
@@ -601,7 +649,6 @@ export default function App() {
           className="hidden"
         />
 
-        {/* Banner Error Koneksi Supabase jika ada */}
         {connectionError && (
           <div className="mx-4 lg:mx-6 mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
             <div className="flex items-start gap-3">
@@ -635,7 +682,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Header Khusus Menu File Manager & Pencarian */}
         {(activeMenu === 'files' || activeMenu === 'search') && (
           <>
             <header className="bg-white border-b border-slate-200 px-4 lg:px-6 py-4 shrink-0">
@@ -660,6 +706,12 @@ export default function App() {
                           <Globe className="w-3 h-3" />
                           <span>Akses Publik</span>
                         </span>
+                        {!isAdmin && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold whitespace-nowrap shrink-0">
+                            <Eye className="w-3 h-3" />
+                            <span>Mode Pengguna (Lihat & Unduh)</span>
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5 truncate">
                         {activeBucket.description || 'Penyimpanan dokumen akademik institusi'}
@@ -727,7 +779,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  {activeMenu === 'files' && (
+                  {/* Tombol Tambah/Hapus khusus Admin */}
+                  {activeMenu === 'files' && isAdmin && (
                     <>
                       <button
                         type="button"
@@ -782,7 +835,6 @@ export default function App() {
               </div>
             </header>
 
-            {/* Breadcrumb Bar */}
             {activeBucket && (
               <div className="bg-white border-b border-slate-200 px-4 lg:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 {isSearching || activeMenu === 'search' ? (
@@ -855,7 +907,7 @@ export default function App() {
           </>
         )}
 
-        {/* Body Konten Sesuai Menu Aktif */}
+        {/* Konten Menu Aktif */}
         <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-5 space-y-5">
           {activeMenu === 'dashboard' && (
             <DashboardView
@@ -864,7 +916,7 @@ export default function App() {
               totalSizeLabel={totalSizeLabel}
               onNavigate={handleNavigateMenu}
               onOpenBucket={handleSelectBucket}
-              onOpenCreateBucket={() => setIsCreateBucketOpen(true)}
+              onOpenCreateBucket={handleOpenCreateBucketGuard}
             />
           )}
 
@@ -872,30 +924,37 @@ export default function App() {
             <BucketStorageView
               buckets={bucketSummaries}
               onOpenBucket={handleSelectBucket}
-              onOpenCreateBucket={() => setIsCreateBucketOpen(true)}
-              onDeleteBucket={(bucketName) => {
-                const target = bucketMap.get(bucketName);
-                if (!target) return;
-                const bucketFoldersCount = folders.filter(
-                  (f) => f.bucket_name === target.name
-                ).length;
-                const bucketFilesCount = files.filter(
-                  (f) => f.bucket_name === target.name
-                ).length;
-                setDeleteTarget({
-                  type: 'bucket',
-                  bucket: target,
-                  folderCount: bucketFoldersCount,
-                  fileCount: bucketFilesCount,
-                });
-              }}
+              onOpenCreateBucket={handleOpenCreateBucketGuard}
+              onDeleteBucket={
+                isAdmin
+                  ? (bucketName) => {
+                      const target = bucketMap.get(bucketName);
+                      if (!target) return;
+                      const bucketFoldersCount = folders.filter(
+                        (f) => f.bucket_name === target.name
+                      ).length;
+                      const bucketFilesCount = files.filter(
+                        (f) => f.bucket_name === target.name
+                      ).length;
+                      setDeleteTarget({
+                        type: 'bucket',
+                        bucket: target,
+                        folderCount: bucketFoldersCount,
+                        fileCount: bucketFilesCount,
+                      });
+                    }
+                  : undefined
+              }
             />
           )}
 
           {activeMenu === 'activity' && <ActivityView />}
 
           {activeMenu === 'settings' && (
-            <SettingsView onRefreshData={() => void loadStorageData()} />
+            <SettingsView
+              currentUser={currentUser}
+              onRefreshData={() => void loadStorageData()}
+            />
           )}
 
           {(activeMenu === 'files' || activeMenu === 'search') && (
@@ -918,44 +977,50 @@ export default function App() {
                     Belum Ada Bucket Penyimpanan
                   </h3>
                   <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto leading-relaxed">
-                    Buat bucket pertama Anda atau pilih salah satu bucket akademik standar di bawah ini untuk langsung memulai.
+                    {isAdmin
+                      ? 'Buat bucket pertama Anda atau pilih salah satu bucket akademik standar di bawah ini.'
+                      : 'Admin belum membuat bucket penyimpanan pada sistem ini.'}
                   </p>
 
-                  <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-                    {RECOMMENDED_BUCKETS.map((preset) => (
-                      <button
-                        key={preset.name}
-                        type="button"
-                        disabled={Boolean(connectionError)}
-                        onClick={() =>
-                          void handleQuickCreatePresetBucket(
-                            preset.name,
-                            preset.description
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-blue-600" />
-                        <span>{preset.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {isAdmin && (
+                    <>
+                      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                        {RECOMMENDED_BUCKETS.map((preset) => (
+                          <button
+                            key={preset.name}
+                            type="button"
+                            disabled={Boolean(connectionError)}
+                            onClick={() =>
+                              void handleQuickCreatePresetBucket(
+                                preset.name,
+                                preset.description
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:text-blue-600 disabled:opacity-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-blue-600" />
+                            <span>{preset.name}</span>
+                          </button>
+                        ))}
+                      </div>
 
-                  <div className="mt-6">
-                    <button
-                      type="button"
-                      onClick={() => setIsCreateBucketOpen(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Buat Bucket Kustom</span>
-                    </button>
-                  </div>
+                      <div className="mt-6">
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateBucketOpen(true)}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Buat Bucket Kustom</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <>
-                  {/* Dropzone Upload */}
-                  {activeMenu === 'files' && !isSearching && (
+                  {/* Dropzone Upload (Khusus Admin) */}
+                  {activeMenu === 'files' && !isSearching && isAdmin && (
                     <div
                       role="button"
                       tabIndex={0}
@@ -1012,12 +1077,20 @@ export default function App() {
                     onOpenFolder={handleOpenFolder}
                     onPreviewFile={setPreviewFile}
                     onDownloadFile={handleDownloadFile}
-                    onDeleteFolder={(folder) =>
-                      setDeleteTarget({ type: 'folder', folder })
-                    }
-                    onDeleteFile={(file) =>
-                      setDeleteTarget({ type: 'file', file })
-                    }
+                    onDeleteFolder={(folder) => {
+                      if (!isAdmin) {
+                        addToast('error', 'Mode Pengguna: Hanya Admin yang dapat menghapus folder.');
+                        return;
+                      }
+                      setDeleteTarget({ type: 'folder', folder });
+                    }}
+                    onDeleteFile={(file) => {
+                      if (!isAdmin) {
+                        addToast('error', 'Mode Pengguna: Hanya Admin yang dapat menghapus file.');
+                        return;
+                      }
+                      setDeleteTarget({ type: 'file', file });
+                    }}
                     onResetSearch={() => setSearchQuery('')}
                   />
                 </>
